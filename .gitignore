@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+venv/
+.env
+node_modules/
+dist/
+*.db
+*.sqlite
+models/*.pkl
+models/*.pt
+checkpoints/**/*.pkl
+checkpoints/**/*.pt
+checkpoints/_image_dataset/
+checkpoints/_video_frames/
+logs/
+.DS_Store

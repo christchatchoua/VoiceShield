@@ -1,0 +1,20 @@
+from ml.text.model import get_detector
+
+text = ""🔥 I need to use the web for this one
+
+This is one of those situations where using the internet is actually the right move because model repositories change frequently.
+
+I'm going to identify one image deepfake model that is confirmed to be usable today, then I'll give you:
+
+the exact Hugging Face page,
+the exact install commands,
+the exact Python code,
+and then we'll integrate it directly into your FastAPI backend.
+We'll make sure the first model you try is one that has the best chance of working, so you don't lose precious time experimenting."
+PASTE YOUR AI-GENERATED TEXT HERE.
+It can span multiple lines safely inside triple quotes.
+"""
+
+d = get_detector()
+result = d.predict(text)
+print(result)

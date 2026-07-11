@@ -85,8 +85,7 @@ async def analyze_audio(file: UploadFile = File(...)):
             result=result["result"], confidence=result["confidence"],
             model_version=result.get("model_version", "unknown"),
             processing_time_ms=result.get("processing_time_ms", 0.0),
-            metadata=re
-            ult.get("metadata"))
+            metadata=result.get("metadata"))
     finally:
         if os.path.exists(path):
             os.remove(path) 
@@ -123,8 +122,10 @@ async def analyze_video(file: UploadFile = File(...), sample_fps: int = 2):
             metadata=result.get("metadata"))
     finally:
         if os.path.exists(path):
-            os.remove(path)
-
+            try:
+                os.remove(path)
+            except PermissionError:
+                pass  # Windows file lock; temp file will be cleaned up by OS later
 
 @app.post("/api/v1/analyze/text", response_model=schemas.TextAnalysisResponse)
 async def analyze_text(req: schemas.TextAnalysisRequest):

@@ -1,77 +1,60 @@
-"""Audio deepfake detector — loads the active trained checkpoint."""
+"""Pretrained audio deepfake detector using Hugging Face Wav2Vec2."""
 import time
-import joblib
 import numpy as np
-from .features import extract_features, get_metadata
-import checkpoints
-from config import settings
+import soundfile as sf
+from transformers import pipeline
+
+_detector_instance = None
+
+
+def _resample(audio_array, orig_sr, target_sr=16000):
+    if orig_sr == target_sr:
+        return audio_array.astype(np.float32)
+    duration = len(audio_array) / orig_sr
+    target_len = int(duration * target_sr)
+    resampled = np.interp(
+        np.linspace(0, len(audio_array), target_len, endpoint=False),
+        np.arange(len(audio_array)),
+        audio_array
+    )
+    return resampled.astype(np.float32)
 
 
 class AudioDetector:
     def __init__(self):
-        self.model = None
-        self.version = None
-        self._load_active()
+        self.pipe = pipeline(
+            "audio-classification",
+            model="MelodyMachine/Deepfake-audio-detection-V2"
+        )
+        self.model_version = "pretrained-wav2vec2-deepfake-v2"
 
-    def _load_active(self):
-        path, version = checkpoints.get_active("audio")
-        if path is None:
-            # fall back to legacy canonical path if present
-            import os
-            if os.path.exists(settings.audio_model_path):
-                path, version = settings.audio_model_path, "legacy"
-        if path:
-            try:
-                self.model = joblib.load(path)
-                self.version = version
-            except Exception as e:
-                print(f"[audio.model] failed to load {path}: {e}")
-                self.model, self.version = None, None
-
-    def _refresh_if_changed(self):
-        _, version = checkpoints.get_active("audio")
-        if version != self.version:
-            self._load_active()
-
-    def predict(self, audio_path: str) -> dict:
+    def predict(self, path: str) -> dict:
         start = time.time()
-        self._refresh_if_changed()
-        if self.model is None:
-            return {
-                "result": "UNCERTAIN", "confidence": 0.0,
-                "model_version": "untrained",
-                "error": "No trained audio model. Train one in the admin console first.",
-                "metadata": {}, "processing_time_ms": (time.time() - start) * 1000,
-            }
-        feats = extract_features(audio_path)
-        if feats is None:
-            return {
-                "result": "UNCERTAIN", "confidence": 0.0,
-                "model_version": self.version or "unknown",
-                "error": "Could not extract features (file too short or corrupt).",
-                "metadata": {}, "processing_time_ms": (time.time() - start) * 1000,
-            }
-        proba = self.model.predict_proba([feats])[0]
-        fake_p = float(proba[1]) if len(proba) > 1 else float(proba[0])
-        margin = abs(fake_p - 0.5) * 2
-        if margin < settings.uncertain_margin:
-            result = "UNCERTAIN"
-        else:
-            result = "DEEPFAKE" if fake_p >= 0.5 else "AUTHENTIC"
-        confidence = fake_p if result == "DEEPFAKE" else 1 - fake_p
+        audio_array, sr = sf.read(path)
+        if audio_array.ndim > 1:
+            audio_array = audio_array.mean(axis=1)  # stereo -> mono
+        audio_array = audio_array.astype(np.float32)
+        audio_array = _resample(audio_array, sr, target_sr=16000)
+
+        preds = self.pipe({"raw": audio_array, "sampling_rate": 16000})
+        top = max(preds, key=lambda x: x["score"])
+        label = top["label"].lower()
+        is_fake = "fake" in label or "spoof" in label
+        result = "DEEPFAKE" if is_fake else "AUTHENTIC"
+        confidence = top["score"]
+        elapsed_ms = (time.time() - start) * 1000
+
         return {
-            "result": result, "confidence": round(float(confidence), 4),
-            "model_version": self.version or "unknown",
-            "metadata": get_metadata(audio_path),
-            "processing_time_ms": round((time.time() - start) * 1000, 2),
+            "result": result,
+            "confidence": confidence,
+            "model_version": self.model_version,
+            "processing_time_ms": elapsed_ms,
+            "metadata": {"raw_scores": preds},
         }
 
 
-_detector = None
-
-
-def get_detector() -> AudioDetector:
-    global _detector
-    if _detector is None:
-        _detector = AudioDetector()
-    return _detector
+def get_detector():
+    global _detector_instance
+    if _detector_instance is None:
+        _detector_instance = AudioDetector()
+    return _detector_instance
